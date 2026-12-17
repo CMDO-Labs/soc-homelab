@@ -1,31 +1,25 @@
-# Home SOC lab
+# My home SOC lab
 
-**Operational and in active use · December 2026**
+I wanted a place to practice investigating alerts where I could also see exactly what triggered them. So I built a SOC at home on two Proxmox hosts. One stays on for the firewall and DNS. The other is a mini PC that I shut down between sessions.
 
-I built and configured a security operations center (SOC) on two Proxmox hosts. I use it to investigate Windows events, test network detections and decide when an alert warrants a case.
+## The alert that never made it to IRIS
 
-## From a Windows event to an investigation
+I added a temporary value to the registry on a Windows 11 VM. Wazuh picked up the change, but I couldn't find the alert in DFIR-IRIS. I checked the Wazuh integration log and found the same error five times in about three minutes.
 
-I made a harmless registry change on a Windows 11 endpoint. Wazuh detected it, but the alert initially failed to reach DFIR-IRIS. I traced the failure to certificate validation and corrected the integration's trust settings while keeping TLS verification enabled.
+> unable to get local issuer certificate
 
-On retest, I matched the event reference in Wazuh to the alert in IRIS. I manually escalated the alert to a case for practice, removed the test value and verified its removal. The exercise showed why I check both the source event and the analyst queue when testing an integration.
+Wazuh couldn't verify the IRIS certificate. I added my lab's certificate authority to the integration's trust file and repeated the registry change.
 
-## Testing a network detection
+This time the alert showed up in IRIS about a second after Wazuh logged it. I matched the source event ID, opened a case and wrote up what changed. I also checked that the test value was gone.
 
-Security Onion collects network telemetry through a dedicated sensor. I verified live Zeek data separately, then tested an Elastic rule that compares destination IP addresses with indicators from MISP. I used two synthetic records in an isolated index so the test required no connection to a malicious host.
+## Would I get the same alert twice?
 
-| Test | Observed result |
-| --- | --- |
-| Destination matched the labeled test indicator | Elastic generated one alert. |
-| Destination did not match | Elastic generated no alert. |
-| Rechecked delivery through the Python relay | IRIS retained one alert with the same ID across both checks. |
+On the network side, Security Onion collects Zeek logs. An Elastic rule checks destination IPs against indicators from MISP, and a Python relay sends matches to IRIS.
 
-I removed the temporary index after the test. The result shows that the rule distinguished the two inputs and the delivery check avoided a duplicate. A real match would still need investigation into the host, timing and surrounding activity.
+I checked that live traffic was showing up in Zeek, then used two synthetic records to test the rule. One matched a test IP in MISP and the other didn't. No need to connect to a malicious host.
 
-## How I run the lab
+Elastic flagged only the match. Both delivery checks returned the same IRIS alert ID, and there was only one copy in the queue.
 
-- **Infrastructure.** I keep core network services on the always-on host and run the analysis systems during training. This lets me shut down the training host between sessions.
-- **Enrichment.** I verified that Cortex returned analysis reports to IRIS and tested manual MISP lookups with matching and nonmatching indicators.
-- **Recovery.** I restored a MISP backup to a temporary VM, disconnected its network adapter before boot, checked the services and data, then removed the test VM.
+## Checking my backups
 
-This project documents personal lab exercises. Public examples omit private network details, credentials and raw event records.
+I restored MISP to a temporary VM and disconnected its network adapter before the first boot. That let me check that the services started and the data was there without putting a second copy of MISP on my network.
